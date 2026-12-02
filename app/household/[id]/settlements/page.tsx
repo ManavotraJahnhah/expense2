@@ -31,7 +31,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { ArrowRightLeft, Plus, ChevronDown, ChevronUp, Trash2, Loader as Loader2, ArrowRight, CircleCheck as CheckCircle2, TrendingUp, TrendingDown, Minus, HandCoins, History, Scale } from 'lucide-react';
+import { ArrowRightLeft, Plus, Trash2, Loader as Loader2, ArrowRight, CircleCheck as CheckCircle2, TrendingUp, TrendingDown, Minus, HandCoins, History, Scale } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function SettlementsPage() {
@@ -50,36 +50,18 @@ export default function SettlementsPage() {
   const [recordAmount, setRecordAmount] = useState('');
   const [recordDate, setRecordDate] = useState(new Date().toISOString().split('T')[0]);
   const [recordNote, setRecordNote] = useState('');
-  const [recordTransactionId, setRecordTransactionId] = useState<string | null>(null);
-  const [recordTransactionRefId, setRecordTransactionRefId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Delete settlement
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  // Expanded debts - track debt pair and selected transaction index
-  const [expandedDebt, setExpandedDebt] = useState<string | null>(null);
-  const [selectedTransactionIndex, setSelectedTransactionIndex] = useState<number | null>(null);
-
-  // Debt filters
-  const [filterFromName, setFilterFromName] = useState('');
-  const [filterToName, setFilterToName] = useState('');
-
-  function openRecord(
-    fromId?: string,
-    toId?: string,
-    amount?: number,
-    transaction_participant_id?: string | null,
-    transaction_id?: string | null,
-  ) {
+  function openRecord(fromId?: string, toId?: string, amount?: number) {
     setRecordFrom(fromId ?? '');
     setRecordTo(toId ?? '');
     setRecordAmount(amount ? amount.toString() : '');
     setRecordDate(new Date().toISOString().split('T')[0]);
     setRecordNote('');
-    setRecordTransactionId(transaction_participant_id ?? null);
-    setRecordTransactionRefId(transaction_id ?? null);
     setSaveError(null);
     setShowRecord(true);
   }
@@ -95,8 +77,6 @@ export default function SettlementsPage() {
         parseFloat(recordAmount),
         recordDate,
         recordNote,
-        recordTransactionId ?? undefined,
-        recordTransactionRefId ?? undefined,
       );
       setShowRecord(false);
     } catch (err) {
@@ -133,7 +113,6 @@ export default function SettlementsPage() {
     settlements,
     balances,
     suggestedSettlements,
-    pairwiseDebts,
     totalSettled,
     totalOutstanding,
     resolutionProgress,
@@ -172,7 +151,7 @@ export default function SettlementsPage() {
               {sym}{round(totalOutstanding, 2)}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Across {pairwiseDebts.length} debt{pairwiseDebts.length !== 1 ? 's' : ''}
+              Across {suggestedSettlements.length} transfer{suggestedSettlements.length !== 1 ? 's' : ''}
             </p>
           </CardContent>
         </Card>
@@ -198,6 +177,9 @@ export default function SettlementsPage() {
               {resolutionProgress}%
             </p>
             <Progress value={resolutionProgress} className="mt-2 h-2" />
+            <p className="text-xs text-muted-foreground mt-1">
+              Based on net household balances after payment offsets
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -306,244 +288,81 @@ export default function SettlementsPage() {
         </CardContent>
       </Card>
 
-      {/* Unpaid Debts with Explanation */}
+      {/* Net outstanding balances */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <ArrowRightLeft className="w-4 h-4" />
-            Unpaid Debts
+            Net Outstanding Balances
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {/* Filter Controls */}
-          {pairwiseDebts.length > 0 && (
-            <div className="mb-4 p-3 rounded-lg border border-border bg-muted/20 space-y-3">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                Filter Debts
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label className="text-xs">From (Debtor)</Label>
-                  <select
-                    value={filterFromName}
-                    onChange={(e) => setFilterFromName(e.target.value)}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    <option value="">All members</option>
-                    {Array.from(new Set(pairwiseDebts.map((d) => d.fromName))).sort().map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-xs">To (Creditor)</Label>
-                  <select
-                    value={filterToName}
-                    onChange={(e) => setFilterToName(e.target.value)}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    <option value="">All members</option>
-                    {Array.from(new Set(pairwiseDebts.map((d) => d.toName))).sort().map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Debts List */}
-          {pairwiseDebts.length === 0 ? (
+          {suggestedSettlements.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <div className="w-12 h-12 rounded-full bg-emerald-500/10 flex items-center justify-center mb-3">
                 <CheckCircle2 className="w-6 h-6 text-emerald-500" />
               </div>
-              <p className="text-sm font-medium text-foreground">All settled!</p>
-              <p className="text-xs text-muted-foreground mt-1">No outstanding debts between members</p>
+              <p className="text-sm font-medium text-foreground">All balances are settled</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                There are no net transfers due after accounting for payments and offsets.
+              </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {pairwiseDebts
-                .filter(
-                  (debt) =>
-                    (filterFromName === '' || debt.fromName === filterFromName) &&
-                    (filterToName === '' || debt.toName === filterToName)
-                )
-                .map((debt) => {
-                const key = `${debt.fromMemberId}->${debt.toMemberId}->${debt.transaction_details?.transaction_participant_id ?? debt.transaction_details?.id ?? ''}`;
-                const isExpanded = expandedDebt === key;
-                const transaction_details = debt.transaction_details ?? {};
-
+              {suggestedSettlements.map((settlement) => {
+                const key = `${settlement.fromMemberId}->${settlement.toMemberId}`;
                 return (
                   <div key={key} className="rounded-xl border border-border bg-card">
                     <div className="flex items-center gap-3 p-4">
                       <div
                         className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                        style={{ backgroundColor: debt.fromColor }}
+                        style={{ backgroundColor: memberMap.get(settlement.fromMemberId)?.color ?? '#6B7280' }}
                       >
-                        {debt.fromName[0]}
+                        {settlement.fromName[0]}
                       </div>
                       <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
                       <div
                         className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                        style={{ backgroundColor: debt.toColor }}
+                        style={{ backgroundColor: memberMap.get(settlement.toMemberId)?.color ?? '#6B7280' }}
                       >
-                        {debt.toName[0]}
+                        {settlement.toName[0]}
                       </div>
 
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-foreground">
-                          {debt.fromName} owes {debt.toName}
+                          {settlement.fromName} pays {settlement.toName}
                         </p>
                       </div>
 
                       <div className="text-right shrink-0">
                         <p className="text-lg font-bold text-red-500">
-                          {sym}{debt.amount}
+                          {sym}{round(settlement.amount, 2)}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isAdmin && <Button
+                      {isAdmin && (
+                        <Button
                           variant="outline"
                           size="sm"
                           className="gap-1.5 text-xs h-7"
                           onClick={() => openRecord(
-                            debt.fromMemberId,
-                            debt.toMemberId,
-                            debt.amount,
-                            transaction_details.transaction_participant_id,
-                            transaction_details.id,
+                            settlement.fromMemberId,
+                            settlement.toMemberId,
+                            settlement.amount,
                           )}
                         >
                           <HandCoins className="w-3 h-3" />
                           Settle
-                        </Button>}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => {
-                            setExpandedDebt(isExpanded ? null : key);
-                            setSelectedTransactionIndex(isExpanded ? null : 0);
-                          }}
-                        >
-                          {isExpanded ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
                         </Button>
-                      </div>
+                      )}
                     </div>
-
-                    {isExpanded && (
-                      <div className="px-4 pb-4 border-t border-border/50 pt-3">
-                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                          Select transaction for details
-                        </p>
-                        <div className="rounded-xl border border-border bg-background p-4">
-                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-4">
-                            {transaction_details.title} — Outstanding Details
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {format(new Date(transaction_details.date), 'MMM d, yyyy')}
-                          </p>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
-                            <div className="rounded-lg border border-border/50 bg-muted/30 p-4">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Should Pay</p>
-                              <p className="mt-2 font-semibold text-foreground font-mono text-lg">
-                                {sym}{round(transaction_details.computedShare, 2)}
-                              </p>
-                            </div>
-                            <div className="rounded-lg border border-border/50 bg-muted/30 p-4">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Already Paid</p>
-                              <p className="mt-2 font-semibold text-foreground font-mono text-lg">
-                                {sym}{round(transaction_details.paidAmount, 2)}
-                              </p>
-                            </div>
-                            <div className="rounded-lg border border-border/50 bg-red-500/5 p-4">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Still Owes</p>
-                              <p className="mt-2 font-semibold text-red-500 font-mono text-lg">
-                                {sym}{round(transaction_details.remaining, 2)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })}
             </div>
           )}
-          {pairwiseDebts.length > 0 &&
-            pairwiseDebts.filter(
-              (debt) =>
-                (filterFromName === '' || debt.fromName === filterFromName) &&
-                (filterToName === '' || debt.toName === filterToName)
-            ).length === 0 && (
-              <div className="flex flex-col items-center justify-center py-10 text-center">
-                <p className="text-sm font-medium text-muted-foreground">No debts match your filters</p>
-                <p className="text-xs text-muted-foreground mt-1">Try adjusting the filter criteria</p>
-              </div>
-            )}
         </CardContent>
       </Card>
-
-      {/* Suggested Settlements */}
-      {suggestedSettlements.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <ArrowRightLeft className="w-4 h-4" />
-              Suggested Settlements
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground mb-4">
-              Minimum transfers needed to settle all debts
-            </p>
-            <div className="space-y-3">
-              {suggestedSettlements.map((s, i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-border bg-muted/20"
-                >
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                    style={{ backgroundColor: memberMap.get(s.fromMemberId)?.color ?? '#6B7280' }}
-                  >
-                    {s.fromName[0]}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-foreground">{s.fromName}</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span className="text-sm font-medium text-foreground">{s.toName}</span>
-                    </div>
-                  </div>
-                  <span className="text-lg font-bold text-foreground shrink-0">
-                    {sym}{s.amount}
-                  </span>
-                  {isAdmin && <Button
-                    size="sm"
-                    className="gap-1.5 h-7"
-                    onClick={() => openRecord(s.fromMemberId, s.toMemberId, s.amount)}
-                  >
-                    <HandCoins className="w-3 h-3" />
-                    Pay
-                  </Button>}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Settlement History */}
       <Card>
@@ -637,8 +456,6 @@ export default function SettlementsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <input type="hidden" name="transaction_participant_id" value={recordTransactionId ?? ''} />
-            <input type="hidden" name="transaction_id" value={recordTransactionRefId ?? ''} />
             <div className="space-y-2">
               <Label>From (payer)</Label>
               <select
@@ -683,12 +500,14 @@ export default function SettlementsPage() {
                 className="font-mono"
               />
               {recordFrom && recordTo && (() => {
-                const debt = pairwiseDebts
-                  .filter((d) => d.fromMemberId === recordFrom && d.toMemberId === recordTo)
+                const debt = suggestedSettlements
+                  .filter((item) => item.fromMemberId === recordFrom && item.toMemberId === recordTo)
                   .reduce((total, item) => total + item.amount, 0);
                 return (
                   <p className="text-xs text-muted-foreground">
-                    {debt > 0 ? `Outstanding debt: ${sym}${debt}` : 'No outstanding debt in this direction'}
+                    {debt > 0
+                      ? `Suggested net balance: ${sym}${round(debt, 2)}`
+                      : 'No suggested net transfer in this direction'}
                   </p>
                 );
               })()}

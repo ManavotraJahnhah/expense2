@@ -14,8 +14,6 @@ interface UseSettlementsResult {
     amount: number,
     date: string,
     note: string,
-    transactionParticipantId?: string,
-    transactionId?: string,
   ) => Promise<void>;
   deleteSettlement: (id: string) => Promise<void>;
 }
@@ -49,8 +47,6 @@ export function useSettlements(householdId: string): UseSettlementsResult {
       amount: number,
       date: string,
       note: string,
-      transactionParticipantId?: string,
-      transactionId?: string,
     ) => {
       await SettlementsService.recordSettlement(
         householdId,
@@ -59,8 +55,6 @@ export function useSettlements(householdId: string): UseSettlementsResult {
         amount,
         date,
         note,
-        transactionParticipantId,
-        transactionId,
       );
       await load();
     },
