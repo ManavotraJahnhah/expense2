@@ -1,15 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { useHouseholdRole } from '@/lib/household-context';
 import { DatabaseService } from '@/services/database.service';
-import type {
-  Member,
-  Category,
-  Transaction,
-  TransactionParticipant,
-} from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -25,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Loader as Loader2, Download, Database, UploadCloud } from 'lucide-react';
+import { Loader as Loader2, Download, Database } from 'lucide-react';
 
 interface BackupEntry {
   id: string;
@@ -33,12 +28,13 @@ interface BackupEntry {
   name: string;
   created_at: string;
   sql_dump: string;
+  is_trusted_snapshot: boolean;
 }
 
 export default function DataPage() {
   const params = useParams();
   const householdId = params.id as string;
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isAdmin = useHouseholdRole() === 'admin';
 
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +43,7 @@ export default function DataPage() {
   const [backupName, setBackupName] = useState('');
   const [selectedBackup, setSelectedBackup] = useState<BackupEntry | null>(null);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     loadBackups();
@@ -55,13 +51,18 @@ export default function DataPage() {
 
   async function loadBackups() {
     setLoading(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('household_backups')
-      .select('id, household_id, name, created_at, sql_dump')
+      .select('id, household_id, name, created_at, sql_dump, is_trusted_snapshot')
       .eq('household_id', householdId)
       .order('created_at', { ascending: false });
 
-    setBackups((data ?? []) as BackupEntry[]);
+    if (error) {
+      setActionError(error.message);
+      setBackups([]);
+    } else {
+      setBackups((data ?? []) as BackupEntry[]);
+    }
     setLoading(false);
   }
 
@@ -78,29 +79,35 @@ export default function DataPage() {
 
   async function handleBackup() {
     setBackingUp(true);
-    setImportError(null);
-
-    const sqlDump = await DatabaseService.exportSqlDump(householdId);
-    await supabase.from('household_backups').insert({
-      household_id: householdId,
-      name: backupName.trim() || defaultBackupName(),
-      sql_dump: sqlDump,
-    });
-
-    setBackupName('');
-    await loadBackups();
-    setBackingUp(false);
+    setActionError(null);
+    try {
+      const { error } = await supabase.rpc('create_household_backup', {
+        p_household_id: householdId,
+        p_name: backupName.trim() || defaultBackupName(),
+      });
+      if (error) throw error;
+      setBackupName('');
+      await loadBackups();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Failed to create snapshot');
+    } finally {
+      setBackingUp(false);
+    }
   }
 
   async function performRestore(sqlDump: string) {
     setRestoring(true);
-    setImportError(null);
-
-    await DatabaseService.restoreSqlDump(householdId, sqlDump);
-    await loadBackups();
-    setRestoring(false);
-    setRestoreDialogOpen(false);
-    setSelectedBackup(null);
+    setActionError(null);
+    try {
+      await DatabaseService.restoreSqlDump(householdId, sqlDump);
+      await loadBackups();
+      setRestoreDialogOpen(false);
+      setSelectedBackup(null);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Failed to restore snapshot');
+    } finally {
+      setRestoring(false);
+    }
   }
 
   async function handleRestore(backup: BackupEntry) {
@@ -126,32 +133,14 @@ export default function DataPage() {
     URL.revokeObjectURL(url);
   }
 
-  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const sqlDump = await file.text();
-      if (!sqlDump.trim()) {
-        throw new Error('Empty SQL backup file');
-      }
-      await performRestore(sqlDump);
-    } catch (error) {
-      setImportError('Unable to import backup file. Please upload a valid SQL dump.');
-    } finally {
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
-  }
-
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Database snapshots</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            Create versioned SQL exports for this household, restore any saved dump, or import an SQL file.
+            Create versioned SQL exports for this household.
+            {isAdmin && ' Restore snapshots created in this app.'}
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -168,30 +157,13 @@ export default function DataPage() {
             <Button onClick={handleBackup} disabled={backingUp} className="w-full">
               {backingUp ? 'Creating snapshot...' : 'Backup now'}
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={restoring}
-              className="w-full"
-            >
-              <UploadCloud className="w-4 h-4 mr-2" />
-              Restore from SQL file
-            </Button>
           </div>
         </div>
       </div>
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".sql,.txt"
-        className="hidden"
-        onChange={handleImportFile}
-      />
-
-      {importError ? (
+      {actionError ? (
         <div className="mb-6 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {importError}
+          {actionError}
         </div>
       ) : null}
 
@@ -208,8 +180,7 @@ export default function DataPage() {
                 <div>
                   <h2 className="text-lg font-semibold text-foreground">No snapshots yet</h2>
                   <p className="text-sm text-muted-foreground">
-                    Create a backup to capture the current household state. You can restore it later
-                    or download it as SQL.
+                    Create a backup to capture the current household state and download it as SQL.
                   </p>
                 </div>
               </div>
@@ -250,7 +221,7 @@ export default function DataPage() {
                       <Download className="w-4 h-4" />
                       Download
                     </Button>
-                    <Button
+                    {isAdmin && backup.is_trusted_snapshot && <Button
                       variant="secondary"
                       onClick={() => handleRestore(backup)}
                       disabled={restoring}
@@ -258,7 +229,7 @@ export default function DataPage() {
                     >
                       <Database className="w-4 h-4" />
                       Restore
-                    </Button>
+                    </Button>}
                   </div>
                 </CardContent>
               </Card>
@@ -291,4 +262,3 @@ export default function DataPage() {
     </div>
   );
 }
-

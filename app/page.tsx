@@ -31,31 +31,65 @@ export default function HomePage() {
   const router = useRouter();
   const [households, setHouseholds] = useState<Household[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: '', currency: 'EUR' });
   const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    loadHouseholds();
-  }, []);
+    let active = true;
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) router.replace('/login');
+    });
+
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setPageError(error.message);
+        setLoading(false);
+        return;
+      }
+      if (!data.session) {
+        router.replace('/login');
+        return;
+      }
+
+      const { error: claimError } = await supabase.rpc('claim_initial_household_admin');
+      if (claimError) {
+        setPageError(claimError.message);
+        setLoading(false);
+        return;
+      }
+      await loadHouseholds();
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [router]);
 
   async function loadHouseholds() {
     setLoading(true);
-    const { data } = await supabase
+    setPageError(null);
+    const { data, error } = await supabase
       .from('households')
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (data) {
+    if (error) {
+      setPageError(error.message);
+    } else if (data) {
       setHouseholds(data);
       const counts: Record<string, number> = {};
       await Promise.all(
         data.map(async (h) => {
-          const { count } = await supabase
+          const { count, error: countError } = await supabase
             .from('members')
             .select('*', { count: 'exact', head: true })
             .eq('household_id', h.id);
+          if (countError) setPageError(countError.message);
           counts[h.id] = count ?? 0;
         })
       );
@@ -67,16 +101,18 @@ export default function HomePage() {
   async function createHousehold() {
     if (!form.name.trim()) return;
     setCreating(true);
-    const { data, error } = await supabase
-      .from('households')
-      .insert({ name: form.name.trim(), currency: form.currency })
-      .select()
-      .single();
+    const { data: householdsCreated, error } = await supabase.rpc('create_household', {
+      p_name: form.name.trim(),
+      p_currency: form.currency,
+    });
+    const data = householdsCreated?.[0];
 
     if (data && !error) {
       setShowCreate(false);
       setForm({ name: '', currency: 'EUR' });
       router.push(`/household/${data.id}`);
+    } else {
+      setPageError(error?.message ?? 'Could not create household');
     }
     setCreating(false);
   }
@@ -94,7 +130,19 @@ export default function HomePage() {
               <p className="text-xs text-muted-foreground">Shared Living Expenses</p>
             </div>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await supabase.auth.signOut();
+                router.replace('/login');
+              }}
+            >
+              Sign out
+            </Button>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
@@ -121,6 +169,7 @@ export default function HomePage() {
       </section>
 
       <main className="flex-1 max-w-5xl mx-auto px-6 py-10 w-full">
+        {pageError && <p className="mb-4 text-sm text-destructive">{pageError}</p>}
         <div className="flex items-center justify-between mb-6">
           <div>
             <h3 className="text-xl font-semibold text-foreground">Your Households</h3>

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { useHouseholdRole } from '@/lib/household-context';
 import type { Member } from '@/lib/types';
 import { MEMBER_COLORS } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Plus, Pencil, Trash2, Users, Loader as Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -49,8 +50,13 @@ function MemberInitials({ name, color }: { name: string; color: string }) {
 export default function MembersPage() {
   const params = useParams();
   const householdId = params.id as string;
+  const isAdmin = useHouseholdRole() === 'admin';
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [accessRequests, setAccessRequests] = useState<
+    { request_id: string; email: string; requested_at: string }[]
+  >([]);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [editMember, setEditMember] = useState<Member | null>(null);
@@ -60,14 +66,24 @@ export default function MembersPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    setPageError(null);
+    const { data, error } = await supabase
       .from('members')
       .select('*')
       .eq('household_id', householdId)
       .order('created_at');
+    if (error) setPageError(error.message);
     setMembers(data ?? []);
+    if (isAdmin) {
+      const { data: requests, error: requestsError } = await supabase.rpc(
+        'get_household_access_requests',
+        { p_household_id: householdId },
+      );
+      if (requestsError) setPageError(requestsError.message);
+      setAccessRequests(requests ?? []);
+    }
     setLoading(false);
-  }, [householdId]);
+  }, [householdId, isAdmin]);
 
   useEffect(() => {
     load();
@@ -114,6 +130,18 @@ export default function MembersPage() {
     load();
   }
 
+  async function respondToAccessRequest(requestId: string, approve: boolean) {
+    const { error } = await supabase.rpc('respond_to_household_access', {
+      p_request_id: requestId,
+      p_approve: approve,
+    });
+    if (error) {
+      setPageError(error.message);
+      return;
+    }
+    await load();
+  }
+
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between mb-6">
@@ -128,6 +156,38 @@ export default function MembersPage() {
           Add Member
         </Button>
       </div>
+
+      {pageError && <p className="mb-4 text-sm text-destructive">{pageError}</p>}
+
+      {isAdmin && accessRequests.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="text-sm">Household access requests</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {accessRequests.map((request) => (
+              <div key={request.request_id} className="flex items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{request.email}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Requested {new Date(request.requested_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => respondToAccessRequest(request.request_id, true)}>
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => respondToAccessRequest(request.request_id, false)}
+                >
+                  Deny
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-16">

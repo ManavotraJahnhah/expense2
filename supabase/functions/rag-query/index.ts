@@ -68,7 +68,26 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const authorization = req.headers.get("Authorization");
+    if (!authorization?.startsWith("Bearer ")) {
+      return new Response(
+        JSON.stringify({ error: "Authentication required" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const authRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: authorization },
+    });
+    if (!authRes.ok) {
+      return new Response(
+        JSON.stringify({ error: "Invalid or expired session" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const user = await authRes.json();
 
     // Fetch household data
     const headers = {
@@ -78,19 +97,53 @@ Deno.serve(async (req: Request) => {
     };
 
     // Fetch all relevant data in parallel
-    const [membersRes, transactionsRes, settlementsRes, categoriesRes, participantsRes] = await Promise.all([
+    const membershipUrl = new URL(`${supabaseUrl}/rest/v1/household_members`);
+    membershipUrl.search = new URLSearchParams({
+      select: "role",
+      household_id: `eq.${household_id}`,
+      user_id: `eq.${user.id}`,
+    }).toString();
+    const membershipRes = await fetch(membershipUrl, { headers });
+    if (!membershipRes.ok) {
+      throw new Error(`Failed to verify household membership: ${await membershipRes.text()}`);
+    }
+    const memberships = await membershipRes.json();
+    if (!Array.isArray(memberships) || memberships.length === 0) {
+      return new Response(
+        JSON.stringify({ error: "You do not have access to this household" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const [membersRes, transactionsRes, settlementsRes, categoriesRes] = await Promise.all([
       fetch(`${supabaseUrl}/rest/v1/members?household_id=eq.${household_id}&select=id,name,color`, { headers }),
       fetch(`${supabaseUrl}/rest/v1/transactions?household_id=eq.${household_id}&select=id,title,amount,payer_id,category_id,date,notes&order=date.desc&limit=100`, { headers }),
       fetch(`${supabaseUrl}/rest/v1/settlements?household_id=eq.${household_id}&select=id,from_member_id,to_member_id,amount,date,note&order=date.desc&limit=100`, { headers }),
       fetch(`${supabaseUrl}/rest/v1/categories?household_id=eq.${household_id}&select=id,name,color`, { headers }),
-      fetch(`${supabaseUrl}/rest/v1/transaction_participants?select=transaction_id,member_id,computed_share,is_paid`, { headers }),
     ]);
 
-    const members: Member[] = membersRes.ok ? await membersRes.json() : [];
-    const transactions: Transaction[] = transactionsRes.ok ? await transactionsRes.json() : [];
-    const settlements: Settlement[] = settlementsRes.ok ? await settlementsRes.json() : [];
-    const categories: Category[] = categoriesRes.ok ? await categoriesRes.json() : [];
-    const participants: Participant[] = participantsRes.ok ? await participantsRes.json() : [];
+    for (const response of [membersRes, transactionsRes, settlementsRes, categoriesRes]) {
+      if (!response.ok) {
+        throw new Error(`Failed to load household data: ${await response.text()}`);
+      }
+    }
+
+    const members: Member[] = await membersRes.json();
+    const transactions: Transaction[] = await transactionsRes.json();
+    const settlements: Settlement[] = await settlementsRes.json();
+    const categories: Category[] = await categoriesRes.json();
+    const participantsUrl = new URL(`${supabaseUrl}/rest/v1/transaction_participants`);
+    participantsUrl.search = new URLSearchParams({
+      select: "transaction_id,member_id,computed_share,is_paid",
+      transaction_id: `in.(${transactions.map((tx) => tx.id).join(",")})`,
+    }).toString();
+    const participantsRes = transactions.length > 0
+      ? await fetch(participantsUrl, { headers })
+      : null;
+    if (participantsRes && !participantsRes.ok) {
+      throw new Error(`Failed to load transaction participants: ${await participantsRes.text()}`);
+    }
+    const participants: Participant[] = participantsRes ? await participantsRes.json() : [];
 
     // Build member map for lookups
     const memberMap = new Map(members.map((m) => [m.id, m]));

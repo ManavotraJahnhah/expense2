@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
-import { useHousehold } from '@/lib/household-context';
+import { useHousehold, useHouseholdRole } from '@/lib/household-context';
 import { getCurrencySymbol } from '@/lib/types';
 import { useSettlements } from '@/hooks/use-settlements';
 import { round } from '@/lib/formula-engine';
@@ -38,6 +38,7 @@ export default function SettlementsPage() {
   const params = useParams();
   const householdId = params.id as string;
   const household = useHousehold();
+  const isAdmin = useHouseholdRole() === 'admin';
   const sym = getCurrencySymbol(household.currency);
 
   const { data, loading, error, recordSettlement, deleteSettlement } = useSettlements(householdId);
@@ -152,10 +153,12 @@ export default function SettlementsPage() {
             Track unpaid balances, understand debts, and record reimbursements
           </p>
         </div>
-        <Button onClick={() => openRecord()} className="gap-2" disabled={members.length < 2}>
-          <Plus className="w-4 h-4" />
-          Record Payment
-        </Button>
+        {isAdmin && (
+          <Button onClick={() => openRecord()} className="gap-2" disabled={members.length < 2}>
+            <Plus className="w-4 h-4" />
+            Record Payment
+          </Button>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -405,7 +408,7 @@ export default function SettlementsPage() {
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <Button
+                        {isAdmin && <Button
                           variant="outline"
                           size="sm"
                           className="gap-1.5 text-xs h-7"
@@ -419,7 +422,7 @@ export default function SettlementsPage() {
                         >
                           <HandCoins className="w-3 h-3" />
                           Settle
-                        </Button>
+                        </Button>}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -527,14 +530,14 @@ export default function SettlementsPage() {
                   <span className="text-lg font-bold text-foreground shrink-0">
                     {sym}{s.amount}
                   </span>
-                  <Button
+                  {isAdmin && <Button
                     size="sm"
                     className="gap-1.5 h-7"
                     onClick={() => openRecord(s.fromMemberId, s.toMemberId, s.amount)}
                   >
                     <HandCoins className="w-3 h-3" />
                     Pay
-                  </Button>
+                  </Button>}
                 </div>
               ))}
             </div>
@@ -605,14 +608,14 @@ export default function SettlementsPage() {
                       {sym}{round(s.amount, 2)}
                     </span>
 
-                    <Button
+                    {isAdmin && <Button
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity shrink-0"
                       onClick={() => setDeleteId(s.id)}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                    </Button>}
                   </div>
                 );
               })}

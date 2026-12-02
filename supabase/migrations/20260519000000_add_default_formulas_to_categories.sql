@@ -5,4 +5,4 @@
 */
 
 ALTER TABLE categories
-ADD COLUMN default_formulas JSONB DEFAULT '{}'::jsonb;
+ADD COLUMN IF NOT EXISTS default_formulas JSONB DEFAULT '{}'::jsonb;

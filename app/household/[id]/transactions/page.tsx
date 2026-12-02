@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useHousehold } from '@/lib/household-context';
+import { useHousehold, useHouseholdRole } from '@/lib/household-context';
 import type { Member, Category, Transaction, TransactionParticipant } from '@/lib/types';
 import { TransactionCard } from '@/components/transactions/transaction-card';
 import { AddTransactionModal } from '@/components/transactions/add-transaction-modal';
@@ -27,6 +27,7 @@ export default function TransactionsPage() {
   const params = useParams();
   const householdId = params.id as string;
   const household = useHousehold();
+  const canDeleteTransactions = useHouseholdRole() === 'admin';
 
   const [members, setMembers] = useState<Member[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -165,6 +166,7 @@ export default function TransactionsPage() {
               categories={categories}
               participants={participants}
               currency={household.currency}
+              canDelete={canDeleteTransactions}
               onDelete={(id) => setDeleteId(id)}
             />
           ))}

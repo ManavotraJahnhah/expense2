@@ -16,6 +16,7 @@ interface TransactionCardProps {
   categories: Category[];
   participants: TransactionParticipant[];
   currency: string;
+  canDelete: boolean;
   onDelete: (id: string) => void;
 }
 
@@ -25,6 +26,7 @@ export function TransactionCard({
   categories,
   participants,
   currency,
+  canDelete,
   onDelete,
 }: TransactionCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -103,14 +105,17 @@ export function TransactionCard({
               )}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-destructive hover:text-destructive"
-            onClick={() => onDelete(transaction.id)}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </Button>
+          {canDelete && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-destructive hover:text-destructive"
+              onClick={() => onDelete(transaction.id)}
+              aria-label={`Delete ${transaction.title}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          )}
         </div>
       </div>
 

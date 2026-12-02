@@ -2,9 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useRouter } from 'next/navigation';
+import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, Receipt, Users, Tag, Chrome as Home, ChevronRight, Layers, Brain, Scale } from 'lucide-react';
+import { LayoutDashboard, Receipt, Users, Tag, Chrome as Home, ChevronRight, Layers, Brain, Scale, LogOut } from 'lucide-react';
 import type { Household } from '@/lib/types';
+import { Button } from '@/components/ui/button';
 
 interface SidebarProps {
   household: Household;
@@ -22,6 +25,7 @@ const navItems = [
 
 export function Sidebar({ household }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const base = `/household/${household.id}`;
 
   return (
@@ -85,6 +89,19 @@ export function Sidebar({ household }: SidebarProps) {
           Currency:{' '}
           <span className="font-semibold text-foreground">{household.currency}</span>
         </p>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 w-full justify-start gap-2"
+          onClick={async () => {
+            const { error } = await supabase.auth.signOut();
+            if (error) return;
+            router.replace('/login');
+          }}
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Sign out
+        </Button>
       </div>
     </aside>
   );
