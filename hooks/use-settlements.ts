@@ -52,7 +52,7 @@ export function useSettlements(householdId: string): UseSettlementsResult {
       transactionParticipantId?: string,
       transactionId?: string,
     ) => {
-      const res = await SettlementsService.recordSettlement(
+      await SettlementsService.recordSettlement(
         householdId,
         fromMemberId,
         toMemberId,
@@ -62,7 +62,6 @@ export function useSettlements(householdId: string): UseSettlementsResult {
         transactionParticipantId,
         transactionId,
       );
-      console.log('recordSettlement result= ', res);
       await load();
     },
     [householdId, load],

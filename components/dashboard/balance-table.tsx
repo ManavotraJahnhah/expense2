@@ -10,6 +10,7 @@ import { TrendingUp, TrendingDown, Minus, ArrowRight, ArrowRightLeft } from 'luc
 
 interface BalanceTableProps {
   balances: MemberBalance[];
+  
   suggestedSettlements: SuggestedSettlement[];
   currency: string;
   householdId: string;

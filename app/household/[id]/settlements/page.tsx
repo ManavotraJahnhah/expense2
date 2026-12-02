@@ -52,6 +52,7 @@ export default function SettlementsPage() {
   const [recordTransactionId, setRecordTransactionId] = useState<string | null>(null);
   const [recordTransactionRefId, setRecordTransactionRefId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Delete settlement
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -78,25 +79,30 @@ export default function SettlementsPage() {
     setRecordNote('');
     setRecordTransactionId(transaction_participant_id ?? null);
     setRecordTransactionRefId(transaction_id ?? null);
+    setSaveError(null);
     setShowRecord(true);
   }
 
   async function saveSettlement() {
     if (!recordFrom || !recordTo || !recordAmount || recordFrom === recordTo) return;
     setSaving(true);
-    console.log('huhuhuhu= ' , recordTransactionId);
-    const res=await recordSettlement(
-      recordFrom,
-      recordTo,
-      parseFloat(recordAmount),
-      recordDate,
-      recordNote,
-      recordTransactionId ?? undefined,
-      recordTransactionRefId ?? undefined,
-    );
-    console.log('fafana erreur= ', res);
-    setSaving(false);
-    setShowRecord(false);
+    setSaveError(null);
+    try {
+      await recordSettlement(
+        recordFrom,
+        recordTo,
+        parseFloat(recordAmount),
+        recordDate,
+        recordNote,
+        recordTransactionId ?? undefined,
+        recordTransactionRefId ?? undefined,
+      );
+      setShowRecord(false);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to record payment');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleDelete() {
@@ -364,7 +370,7 @@ export default function SettlementsPage() {
                     (filterFromName === '' || debt.fromName === filterFromName) &&
                     (filterToName === '' || debt.toName === filterToName)
                 )
-                .map((debt: any) => {
+                .map((debt) => {
                 const key = `${debt.fromMemberId}->${debt.toMemberId}->${debt.transaction_details?.transaction_participant_id ?? debt.transaction_details?.id ?? ''}`;
                 const isExpanded = expandedDebt === key;
                 const transaction_details = debt.transaction_details ?? {};
@@ -674,12 +680,12 @@ export default function SettlementsPage() {
                 className="font-mono"
               />
               {recordFrom && recordTo && (() => {
-                const debt = pairwiseDebts.find(
-                  (d) => d.fromMemberId === recordFrom && d.toMemberId === recordTo
-                );
+                const debt = pairwiseDebts
+                  .filter((d) => d.fromMemberId === recordFrom && d.toMemberId === recordTo)
+                  .reduce((total, item) => total + item.amount, 0);
                 return (
                   <p className="text-xs text-muted-foreground">
-                    {debt ? `Outstanding debt: ${sym}${debt.amount}` : 'No outstanding debt in this direction'}
+                    {debt > 0 ? `Outstanding debt: ${sym}${debt}` : 'No outstanding debt in this direction'}
                   </p>
                 );
               })()}
@@ -702,6 +708,7 @@ export default function SettlementsPage() {
                 rows={2}
               />
             </div>
+            {saveError && <p className="text-sm text-destructive">{saveError}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowRecord(false)}>

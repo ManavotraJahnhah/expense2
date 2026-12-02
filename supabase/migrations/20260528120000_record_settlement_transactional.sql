@@ -1,5 +1,8 @@
 -- Transactional settlement support
 
+ALTER TABLE settlements
+  ADD COLUMN IF NOT EXISTS transaction_id uuid REFERENCES transactions(id) ON DELETE SET NULL;
+
 ALTER TABLE transaction_participants
   ADD COLUMN IF NOT EXISTS paid_amount numeric NOT NULL DEFAULT 0;
 
