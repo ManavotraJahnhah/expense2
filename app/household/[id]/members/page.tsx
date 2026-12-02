@@ -10,8 +10,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -29,6 +37,20 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Plus, Pencil, Trash2, Users, Loader as Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+interface AccessRequest {
+  request_id: string;
+  email: string;
+  requested_at: string;
+}
+
+interface HouseholdAccount {
+  user_id: string;
+  email: string;
+  role: string;
+  member_id: string | null;
+  member_name: string | null;
+}
 
 function MemberInitials({ name, color }: { name: string; color: string }) {
   const initials = name
@@ -53,12 +75,21 @@ export default function MembersPage() {
   const isAdmin = useHouseholdRole() === 'admin';
 
   const [members, setMembers] = useState<Member[]>([]);
-  const [accessRequests, setAccessRequests] = useState<
-    { request_id: string; email: string; requested_at: string }[]
-  >([]);
+  const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
+  const [householdAccounts, setHouseholdAccounts] = useState<HouseholdAccount[]>([]);
+  const [linkedMemberIds, setLinkedMemberIds] = useState<string[]>([]);
   const [pageError, setPageError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
+  const [linkingTarget, setLinkingTarget] = useState<
+    | { kind: 'request'; request_id: string; email: string }
+    | { kind: 'account'; user_id: string; email: string }
+    | null
+  >(null);
+  const [selectedMemberId, setSelectedMemberId] = useState('create');
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberColor, setNewMemberColor] = useState(MEMBER_COLORS[0]);
+  const [responding, setResponding] = useState(false);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -75,12 +106,31 @@ export default function MembersPage() {
     if (error) setPageError(error.message);
     setMembers(data ?? []);
     if (isAdmin) {
+      const { data: linkedMemberships, error: linkedError } = await supabase
+        .from('household_members')
+        .select('member_id')
+        .eq('household_id', householdId)
+        .not('member_id', 'is', null);
+      if (linkedError) setPageError(linkedError.message);
+      setLinkedMemberIds(
+        (linkedMemberships ?? [])
+          .map((membership) => membership.member_id)
+          .filter((memberId): memberId is string => Boolean(memberId)),
+      );
+
       const { data: requests, error: requestsError } = await supabase.rpc(
         'get_household_access_requests',
         { p_household_id: householdId },
       );
       if (requestsError) setPageError(requestsError.message);
       setAccessRequests(requests ?? []);
+
+      const { data: accounts, error: accountsError } = await supabase.rpc(
+        'get_household_user_links',
+        { p_household_id: householdId },
+      );
+      if (accountsError) setPageError(accountsError.message);
+      setHouseholdAccounts(accounts ?? []);
     }
     setLoading(false);
   }, [householdId, isAdmin]);
@@ -131,14 +181,67 @@ export default function MembersPage() {
   }
 
   async function respondToAccessRequest(requestId: string, approve: boolean) {
+    setResponding(true);
+    setPageError(null);
     const { error } = await supabase.rpc('respond_to_household_access', {
       p_request_id: requestId,
       p_approve: approve,
+      p_member_id: approve && selectedMemberId !== 'create' ? selectedMemberId : null,
+      p_member_name: approve && selectedMemberId === 'create' ? newMemberName.trim() : null,
+      p_member_color: approve && selectedMemberId === 'create' ? newMemberColor : null,
     });
     if (error) {
       setPageError(error.message);
+      setResponding(false);
       return;
     }
+    setResponding(false);
+    await load();
+  }
+
+  function openMemberLink(target:
+    | { kind: 'request'; request_id: string; email: string }
+    | { kind: 'account'; user_id: string; email: string }
+  ) {
+    setLinkingTarget(target);
+    setSelectedMemberId('create');
+    setNewMemberName(target.email.split('@')[0]);
+    setNewMemberColor(MEMBER_COLORS[members.length % MEMBER_COLORS.length]);
+  }
+
+  async function confirmMemberLink() {
+    if (!linkingTarget) return;
+    setResponding(true);
+    setPageError(null);
+
+    const memberId = selectedMemberId === 'create' ? null : selectedMemberId;
+    const memberName = selectedMemberId === 'create' ? newMemberName.trim() : null;
+    const memberColor = selectedMemberId === 'create' ? newMemberColor : null;
+    const result =
+      linkingTarget.kind === 'request'
+        ? await supabase.rpc('respond_to_household_access', {
+            p_request_id: linkingTarget.request_id,
+            p_approve: true,
+            p_member_id: memberId,
+            p_member_name: memberName,
+            p_member_color: memberColor,
+          })
+        : await supabase.rpc('link_household_user_to_member', {
+            p_household_id: householdId,
+            p_user_id: linkingTarget.user_id,
+            p_member_id: memberId,
+            p_member_name: memberName,
+            p_member_color: memberColor,
+          });
+
+    if (result.error) {
+      setPageError(result.error.message);
+      setResponding(false);
+      return;
+    }
+
+    setLinkingTarget(null);
+    setResponding(false);
     await load();
   }
 
@@ -173,7 +276,16 @@ export default function MembersPage() {
                     Requested {new Date(request.requested_at).toLocaleDateString()}
                   </p>
                 </div>
-                <Button size="sm" onClick={() => respondToAccessRequest(request.request_id, true)}>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    openMemberLink({
+                      kind: 'request',
+                      request_id: request.request_id,
+                      email: request.email,
+                    })
+                  }
+                >
                   Approve
                 </Button>
                 <Button
@@ -185,6 +297,50 @@ export default function MembersPage() {
                 </Button>
               </div>
             ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {isAdmin && (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="text-sm">Household app accounts</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {householdAccounts.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No app accounts have access yet.</p>
+            ) : (
+              householdAccounts.map((account) => (
+                <div
+                  key={account.user_id}
+                  className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                >
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{account.email}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {account.member_name
+                        ? `Linked to expense member: ${account.member_name}`
+                        : 'No expense member linked'}
+                    </p>
+                  </div>
+                  {!account.member_id && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        openMemberLink({
+                          kind: 'account',
+                          user_id: account.user_id,
+                          email: account.email,
+                        })
+                      }
+                    >
+                      Link member
+                    </Button>
+                  )}
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       )}
@@ -223,6 +379,9 @@ export default function MembersPage() {
                       <div className="w-1.5 h-1.5 rounded-full bg-white/60" />
                       Member
                     </div>
+                    {linkedMemberIds.includes(m.id) && (
+                      <p className="mt-1 text-xs text-muted-foreground">App account linked</p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <Button
@@ -250,6 +409,103 @@ export default function MembersPage() {
       )}
 
       {/* Add/Edit Modal */}
+      <Dialog
+        open={!!linkingTarget}
+        onOpenChange={(open) => {
+          if (!open && !responding) setLinkingTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {linkingTarget?.kind === 'request'
+                ? 'Approve household access'
+                : 'Link household account'}
+            </DialogTitle>
+            <DialogDescription>
+              Link {linkingTarget?.email} to an existing expense member or create a new one. This
+              member will be used for their transactions and balances.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Expense member</Label>
+              <Select value={selectedMemberId} onValueChange={setSelectedMemberId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="create">Create a new expense member</SelectItem>
+                  {members
+                    .filter((member) => !linkedMemberIds.includes(member.id))
+                    .map((member) => (
+                      <SelectItem key={member.id} value={member.id}>
+                        {member.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {selectedMemberId === 'create' && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="access-member-name">New member name</Label>
+                  <Input
+                    id="access-member-name"
+                    value={newMemberName}
+                    onChange={(event) => setNewMemberName(event.target.value)}
+                    autoFocus
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Member color</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {MEMBER_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={`Select color ${color}`}
+                        aria-pressed={newMemberColor === color}
+                        onClick={() => setNewMemberColor(color)}
+                        className={cn(
+                          'w-7 h-7 rounded-full transition-all',
+                          newMemberColor === color
+                            ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'
+                            : 'hover:scale-105',
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setLinkingTarget(null)}
+              disabled={responding}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmMemberLink}
+              disabled={
+                responding ||
+                (selectedMemberId === 'create' && !newMemberName.trim())
+              }
+            >
+              {responding
+                ? 'Saving...'
+                : linkingTarget?.kind === 'request'
+                  ? 'Approve & link member'
+                  : 'Link member'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={showAdd} onOpenChange={setShowAdd}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
