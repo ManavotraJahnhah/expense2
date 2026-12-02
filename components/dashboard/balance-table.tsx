@@ -7,10 +7,11 @@ import type { MemberBalance, SuggestedSettlement } from '@/services/dashboard.se
 import { round } from '@/lib/formula-engine';
 import { cn } from '@/lib/utils';
 import { TrendingUp, TrendingDown, Minus, ArrowRight, ArrowRightLeft } from 'lucide-react';
-
+// interface BalanceTableProps 
+const huhu='sdf';
 interface BalanceTableProps {
   balances: MemberBalance[];
-  
+
   suggestedSettlements: SuggestedSettlement[];
   currency: string;
   householdId: string;

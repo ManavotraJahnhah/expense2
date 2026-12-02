@@ -82,7 +82,9 @@ export const SettlementsService = {
         )
       : totalOutstanding > 0.01
         ? 0
-        : 100;
+        : balances.length > 0
+          ? 100
+          : 0;
 
     return {
       members:             membersRes.data ?? [],

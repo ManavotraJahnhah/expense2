@@ -174,11 +174,13 @@ export default function SettlementsPage() {
               Resolution Progress
             </p>
             <p className="text-2xl font-bold text-foreground mt-1">
-              {resolutionProgress}%
+              {balances.length > 0 ? `${resolutionProgress}%` : '—'}
             </p>
-            <Progress value={resolutionProgress} className="mt-2 h-2" />
+            {balances.length > 0 && <Progress value={resolutionProgress} className="mt-2 h-2" />}
             <p className="text-xs text-muted-foreground mt-1">
-              Based on net household balances after payment offsets
+              {balances.length > 0
+                ? 'Based on net household balances after payment offsets'
+                : 'No member balances available to calculate progress'}
             </p>
           </CardContent>
         </Card>
@@ -297,7 +299,14 @@ export default function SettlementsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {suggestedSettlements.length === 0 ? (
+          {balances.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              <p className="text-sm font-medium text-foreground">No balance data available</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Add household members and transactions to calculate outstanding balances.
+              </p>
+            </div>
+          ) : suggestedSettlements.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <div className="w-12 h-12 rounded-full bg-emerald-500/10 flex items-center justify-center mb-3">
                 <CheckCircle2 className="w-6 h-6 text-emerald-500" />
